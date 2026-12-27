@@ -1,0 +1,82 @@
+# Turns an Ority Launcher checkout into Hydrogenic Launcher (GPL-3.0-or-later).
+# Run once from the repository root.
+import re, pathlib
+R = pathlib.Path('.')
+def sub(path, old, new, count=0):
+    p = R/path; s = p.read_text()
+    assert old in s, (path, old)
+    p.write_text(s.replace(old, new) if not count else s.replace(old, new, count))
+
+g='OrityLauncher/gradle.properties'
+sub(g,'launcher_name=OrityLauncher','launcher_name=HydrogenicLauncher')
+sub(g,'launcher_app_name=Ority Launcher','launcher_app_name=Hydrogenic Launcher')
+sub(g,'launcher_short_name=Ority','launcher_short_name=Hydrogenic')
+sub('OrityLauncher/build.gradle.kts','val orityApplicationId = "com.natzxdev.oritylauncher"','val orityApplicationId = "com.hydrogenic.launcher"')
+
+credits = {
+ 'values': {
+  'disclaimer_content':'Hydrogenic Launcher is an unofficial modified version of Ority Launcher by Natzxdev, which is based on Zalith Launcher 2 Plus. It is not affiliated with or endorsed by Ority, Zalith Launcher, Mojang or Microsoft.',
+  'ority_about_dialog_text':'Hydrogenic Launcher is based on Ority Launcher by Natzxdev, which is based on Zalith Launcher 2 Plus and Zalith Launcher 2.',
+  'ority_donate_text':'Hydrogenic is built on Ority Launcher. This donation goes to Natzxdev, the maker of Ority.',
+  'ority_about_maker_text':'Maker of Ority Launcher',
+  'ority_ack_zalith2plus_text':'The launcher Ority is based on, by Star1xr'},
+ 'values-in': {
+  'disclaimer_content':'Hydrogenic Launcher adalah versi modifikasi tidak resmi dari Ority Launcher oleh Natzxdev, yang berbasis Zalith Launcher 2 Plus. Tidak berafiliasi dengan atau didukung oleh tim Ority, Zalith Launcher, Mojang, maupun Microsoft.',
+  'ority_about_dialog_text':'Hydrogenic Launcher berbasis Ority Launcher oleh Natzxdev, yang berbasis Zalith Launcher 2 Plus dan Zalith Launcher 2.',
+  'ority_donate_text':'Hydrogenic dibuat dari Ority Launcher. Donasi ini diterima oleh Natzxdev, pembuat Ority.',
+  'ority_about_maker_text':'Pembuat Ority Launcher',
+  'ority_ack_zalith2plus_text':'Launcher yang menjadi dasar Ority, oleh Star1xr'},
+}
+for f in R.glob('*/src/main/res/values*/strings.xml'):
+    loc=f.parent.name; out=[]
+    for line in f.read_text().split('\n'):
+        m=re.search(r'<string name="([^"]+)"',line)
+        if m and m[1] in credits['values']:
+            if loc in credits: line=f'    <string name="{m[1]}">{credits[loc][m[1]]}</string>'
+            else: continue   # fall back to the accurate English credit
+        else:
+            line=re.sub(r'>(.*)<',lambda x:'>'+x[1].replace('Ority','Hydrogenic')+'<',line)
+        out.append(line)
+    f.write_text('\n'.join(out))
+
+J='OrityLauncher/src/main/java/com/natzxdev/oritylauncher/'
+for f in ['game/recorder/GameRecorder.kt','ui/screens/content/RecordingsScreen.kt']:
+    sub(J+f,'Ority Recordings','Hydrogenic Recordings')
+sub(J+'game/recorder/GameRecorder.kt','OrityRec_','HydrogenicRec_')
+# do not offer Ority's updates or notices inside the renamed app
+p=R/(J+'viewmodel/LauncherUpgradeViewModel.kt'); s=p.read_text()
+s,n=re.subn(r'(private suspend fun fetchRemoteData\(\): RemoteData\? \{\n)',r'\1        // Hydrogenic: update check disabled until this fork has its own releases\n        return null\n',s); assert n==1; p.write_text(s)
+p=R/(J+'utils/PlayerNoticeManager.kt'); s=p.read_text()
+s,n=re.subn(r'(suspend fun fetchNotice\(\): String \{\n)',r'\1        // Hydrogenic: upstream notices disabled\n        return ""\n',s); assert n==1; p.write_text(s)
+name: Build Hydrogenic
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [all, arm, arm64]   # arm = 32-bit, arm64 = 64-bit
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Rename to Hydrogenic
+        run: python3 hydrogenic.py
+      - name: Build APK
+        run: |
+          chmod +x gradlew
+          ./gradlew OrityLauncher:assembleRelease -Darch=${{ matrix.arch }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Hydrogenic-${{ matrix.arch }}
+          path: OrityLauncher/build/outputs/apk/release/*.apk
+
+n=R/'NOTICE.md'
+n.write_text("# Hydrogenic Launcher\n\nModified from Ority Launcher (https://github.com/Natzxdev/Ority-Launcher) on 2026-12-27 (applied by hydrogenic.py at build time):\nrenamed, new application id, update check and player notices disabled, 32/64-bit ARM builds.\nLicensed under GPL-3.0-or-later, like the original.\n\n"+n.read_text())
